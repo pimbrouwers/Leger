@@ -4,28 +4,33 @@ on:
   push:
     branches: [master]
     paths-ignore:
-      - '*.md'
+      - '**/*.md'
   pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        dotnet-version: ['9.0.x']
     steps:
-      - uses: actions/checkout@v2
+      - name: Checkout
+        uses: actions/checkout@v4
 
-      - name: Setup .NET Core SDK ${{ matrix.dotnet-version }}
-        uses: actions/setup-dotnet@v3
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: ${{ matrix.dotnet-version }}
+          dotnet-version: 11.0.x
 
-      - name: Install dependencies
-        run: dotnet restore
+      - name: Restore
+        run: dotnet restore Leger.slnx --nologo
 
       - name: Build
-        run: dotnet build -c Release
+        run: dotnet build Leger.slnx -c Release --no-restore --nologo
 
       - name: Test
-        run: dotnet test test/Leger.Tests -c Release
+        run: dotnet test src/Leger.Tests/Leger.Tests.csproj -c Release --no-build --no-restore --nologo

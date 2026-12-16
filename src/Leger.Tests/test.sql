@@ -4,7 +4,7 @@ CREATE TABLE test_values (
   description TEXT NOT NULL  PRIMARY KEY);
 
 INSERT INTO test_values (description)
-VALUES ('spiffy');
+VALUES ('leger');
 
 DROP TABLE IF EXISTS file;
 

@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [3.0.0] - unreleased
+
+### Added
+
+- Added `DbContext` for managing database connections and transactions as a unit of work.
+- Added synchronous and asynchronous transaction lifecycle operations, including commit, rollback, and disposal.
+
+### Changed
+
+- Harmonized the library and benchmark projects on `netstandard2.1`.
+- Updated the project structure and build tooling to use the solution-level SDK and package configuration.
+
 ## [2.0.0] - 2026-01-04
 
 ### Added

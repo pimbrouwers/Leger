@@ -1,30 +1,31 @@
+> This branch is tracking v3, [click here for v2](https://github.com/pimbrouwers/Leger/tree/v2).
+
 # Léger
 
 [![NuGet Version](https://img.shields.io/nuget/v/Leger.svg)](https://www.nuget.org/packages/Leger)
 [![build](https://github.com/pimbrouwers/leger/actions/workflows/build.yml/badge.svg)](https://github.com/pimbrouwers/leger/actions/workflows/build.yml)
 [![license](https://img.shields.io/github/license/pimbrouwers/Leger.svg)](https://github.com/pimbrouwers/Leger/blob/master/LICENSE)
 ![aot](https://img.shields.io/badge/aot-compatible-green.svg)
-![net8.0](https://img.shields.io/badge/net-8.0-blue.svg)
-![net6.0](https://img.shields.io/badge/net-6.0-blue.svg)
 ![netstandard2.1](https://img.shields.io/badge/netstandard-2.1-blue.svg)
 
-Léger is a library that aims to make working with [ADO.NET](https://docs.microsoft.com/en-us/dotnet/framework/data/adonet/ado-net-overview) from C# *a lot* simpler. Functionality is delivered through an API that bears a resemblance to [Dapper](https://github.com/DapperLib/Dapper) with a focus on manual mapping and a few extra goodies built-in.
+Léger is a library that aims to make working with [ADO.NET](https://docs.microsoft.com/en-us/dotnet/framework/data/adonet/ado-net-overview) from C# *a lot* simpler. It provides a lightweight, SQL-first data access API that combines Dapper's simplicity and manual mapping with EF Core's structured context and unit-of-work patterns, without the overhead of a full ORM. You can adopt as much or as little of it as your application needs.
 
 ## Key Features
 
-- No reflection, no magic, no surprises.
-- Simple and **uniform** execution model, delivered as `IDbConnection`, `IDbCommand`, `IDbTransaction` and [`IDbConnectionFactory`](#idbconnectionfactory) extension methods.
-- Safe value reading via `IDataRecord` and `IDataReader` [extensions](#idatareader-extension-methods).
-- [Enhanced](#exceptions) exception output.
-- [Async](#an-example-using-sqlite) versions of all data access methods.
-- Support for `IAsyncEnumerable<T>` via the [StreamAsync](#stream-results-asynchronously-using-iasyncenumerablet) methods.
+- Lightweight, SQL-first ADO.NET extensions with no reflection or implicit mapping.
+- Consistent execution APIs for connections, commands, transactions, and [`IDbConnectionFactory`](#idbconnectionfactory).
+- Manual, type-safe mapping with safe `IDataRecord` and `IDataReader` [extensions](#idatareader-extension-methods).
+- Synchronous and [asynchronous](#an-example-using-sqlite) APIs, including `IAsyncEnumerable<T>` streaming via the [`StreamAsync`](#stream-results-asynchronously-using-iasyncenumerablet) methods.
+- [Structured database exceptions](#errors-and-exceptions) with actionable error codes.
+- Optional components such as [`IDbConnectionFactory`](#idbconnectionfactory) and [`DbContext`](#dbcontext).
 
 ## Design Goals
 
-- Augment the base ADO.NET functionality as little as possible and adhering to internal naming conventions.
-- Encourage manual mappings by providing a succinct and safe methodology to obtain values from tabular data.
-- Provide an easy to reason about execution model.
-- Support asynchronous database workflows.
+- Augment ADO.NET without replacing or hiding it.
+- Remain modular and incrementally adoptable: use as much or as little as your application needs.
+- Prefer explicit SQL and manual mapping over magic, reflection, and convention-heavy behavior.
+- Provide predictable execution and transaction semantics.
+- Support modern synchronous and asynchronous database workflows.
 
 ## Getting Started
 
@@ -87,15 +88,12 @@ public record Author(
 
 public static class AuthorReader {
     public static Author Map(IDataRecord rd) =>
-        new(AuthorId = rd.ReadInt32("author_id"),
-            FullName = rd.ReadString("full_name"));
-        // or, if you the indexes are known and fixed, for better performance:
-        new(AuthorId = rd.ReadInt32(0),
-            FullName = rd.ReadString(1));
+        new(rd.ReadInt32("author_id"),
+            rd.ReadString("full_name"));
 }
 ```
 
-### Query for multiple strongly-type results
+### Query for multiple strongly typed results
 
 ```csharp
 using Leger;
@@ -112,7 +110,7 @@ var authors = await connection.QueryAsync("""
     AuthorReader.Map);
 ```
 
-### Query for a single strongly-type result
+### Query for a single strongly typed result
 
 ```csharp
 using Leger;
@@ -197,17 +195,15 @@ using Leger;
 
 var count = connection.Scalar("""
     SELECT COUNT(*) AS author_count FROM author
-    """,
-    new("full_name", "John Doe"));
+    """);
 // returns `object?`
 
 
 // async
 var count = await connection.ScalarAsync("""
     SELECT COUNT(*) AS author_count FROM author
-    """,
-    new("full_name", "John Doe"));
-// returns `object?` or `Task<object?>` if not awaited
+    """);
+// returns `object?`
 ```
 
 ### Manually read data using `IDataReader`
@@ -248,14 +244,14 @@ await foreach (var author in connection.StreamAsync("""
 
 ## `IDbConnectionFactory`
 
-The `IDbConnectionFactory` interface is provided to allow for the creation of `IDbConnection` instances. This is useful when you want to abstract the creation of connections and even moreso in multi-data source scenarios.
+The `IDbConnectionFactory` interface is provided to allow for the creation of `IDbConnection` instances. This is useful when you want to abstract the creation of connections and even more so in multi-data source scenarios.
 
 Implementing the interface is straightforward, an example using `System.Data.Sqlite` is shown below:
 
 ```csharp
 using Leger;
 
-public class SqliteConnectionFactory(connectionString)
+public class SqliteConnectionFactory(string connectionString)
     : IDbConnectionFactory {
     public IDbConnection CreateConnection() =>
         new SqliteConnection(connectionString);
@@ -271,13 +267,13 @@ using Leger;
 
 var factory = new SqliteConnectionFactory("Data Source=author.db");
 
-// Query for multiple strongly-type results
+// Query for multiple strongly typed results
 var authors = factory.Query("""
     SELECT author_id, full_name FROM author
     """,
     AuthorReader.Map);
 
-// Query for a single strongly-type result
+// Query for a single strongly typed result
 var author = factory.QuerySingle("""
     SELECT author_id, full_name FROM author WHERE author_id = @author_id
     """,
@@ -293,14 +289,83 @@ factory.Execute("""
 // and so on...
 ```
 
+## `DbContext`
+
+`DbContext` is an optional unit-of-work abstraction built on top of
+`IDbConnectionFactory`. It manages the connection and transaction lifecycle
+while exposing the same query, command, mapping, and streaming operations
+available through Leger's core extensions.
+
+`DbContext` can be used in either transactional or non-transactional mode.
+For ordinary operations, use it without calling `Begin`. When multiple
+operations must succeed or fail together, call `Begin` and finish with
+`Commit` or `Rollback`.
+
+Use it when you want a single context to coordinate multiple database
+operations. If you prefer to manage connections and transactions yourself,
+you can continue using the ADO.NET extension methods directly.
+
+```csharp
+using Leger;
+
+var factory = new SqliteConnectionFactory("Data Source=author.db");
+
+using var context = new DbContext(factory);
+
+// Non-transactional
+var authors = context.Query("""
+    SELECT author_id, full_name FROM author
+    """,
+    AuthorReader.Map);
+```
+
+```csharp
+var factory = new SqliteConnectionFactory("Data Source=author.db");
+
+using var context = new DbContext(factory);
+
+// Transactional
+context.Begin();
+
+context.Execute("""
+    INSERT INTO author (full_name) VALUES (@full_name)
+    """,
+    new("full_name", "John Doe"));
+
+context.Commit();
+```
+
+`DbContext` also provides asynchronous equivalents for transaction,
+execution, querying, mapping, and streaming operations:
+
+```csharp
+var factory = new SqliteConnectionFactory("Data Source=author.db");
+
+await using var context = new DbContext(factory);
+
+await context.BeginAsync();
+
+await context.ExecuteAsync("""
+    INSERT INTO author (full_name) VALUES (@full_name)
+    """,
+    new("full_name", "John Doe"));
+
+await context.CommitAsync();
+```
+
+The context is intentionally lightweight. It does not provide change
+tracking, LINQ translation, migrations, or implicit mapping. It simply offers
+a structured unit-of-work workflow when your application needs one.
+
+
 ## `IDataRecord` Extension Methods
 
-To make obtaining values from `IDataRecord` more straight-forward, 2 sets of extension methods are available for:
+To make obtaining values from `IDataRecord` more straightforward, 2 sets of extension methods are available for:
 
 - Get value, automatically defaulted
-- Get value as Nullable<'a>
+- Get value as nullable `T`
 
-Assume we have an active `IDataRecord` called `rd and are currently reading a row, the following extension methods are available to simplify reading values:
+Assume we have an active `IDataRecord` called `rd` and are currently reading a row. The following extension methods are available to simplify reading values:
 
 ```csharp
 public static string ReadString(this IDataRecord rd, string field);
@@ -321,6 +386,8 @@ public static Guid ReadGuid(this IDataRecord rd, string field);
 public static DateTime ReadDateTime(this IDataRecord rd, string field);
 public static byte[] ReadBytes(this IDataRecord rd, string field);
 
+public static string? ReadNullableString(this IDataRecord rd, string field);
+public static char? ReadNullableChar(this IDataRecord rd, string field);
 public static bool? ReadNullableBoolean(this IDataRecord rd, string field);
 public static bool? ReadNullableBool(this IDataRecord rd, string field);
 public static byte? ReadNullableByte(this IDataRecord rd, string field);
@@ -354,6 +421,8 @@ public static Guid ReadGuid(this IDataRecord rd, int i);
 public static DateTime ReadDateTime(this IDataRecord rd, int i);
 public static byte[] ReadBytes(this IDataRecord rd, int i);
 
+public static string? ReadNullableString(this IDataRecord rd, int i);
+public static char? ReadNullableChar(this IDataRecord rd, int i);
 public static bool? ReadNullableBoolean(this IDataRecord rd, int i);
 public static bool? ReadNullableBool(this IDataRecord rd, int i);
 public static byte? ReadNullableByte(this IDataRecord rd, int i);
@@ -374,15 +443,15 @@ public static DateTime? ReadNullableDateTime(this IDataRecord rd, int i);
 
 The `IDataRecord` extension methods are designed to be performant, avoiding reflection and unnecessary boxing/unboxing. They operate without caching, ensuring that each call retrieves the value directly from the underlying data source. This however comes at a cost of invoking `GetOrdinal(name)` and checking `DBNull` for each field read, which is a trade-off for performance and simplicity.
 
-To reduce the overhead of name-based lookups, you can use the index-based overloads of the extension methods. In application hot paths, or where you are looking for near zero overhead, you can use the built-in `Get[Type](int i)` methods of `IDataRecord` directly, which are optimized for performance. This requires you to know the index of the field you want to read, but will yield the best performance.
+To reduce the overhead of name-based lookups, you can use the index-based overloads of the extension methods. In application hot paths, or where you are looking for less overhead, you can use the built-in `Get[Type](int i)` methods of `IDataRecord` directly, which are optimized for performance. This requires you to know the index of the field you want to read, but will yield the best performance.
 
 An example of using the `Get[Type](int i)` methods directly, revisiting the `AuthorReader` example:
 
 ```csharp
 public static class AuthorReader {
     public static Author Map(IDataRecord rd) =>
-        new(AuthorId = rd.GetInt32(0),
-            FullName = rd.GetString(1));
+        new(rd.GetInt32(0),
+            rd.GetString(1));
 }
 ```
 
@@ -414,7 +483,7 @@ public enum DatabaseErrorCode {
     /// <summary>Could not begin transaction.</summary>
     CouldNotBeginTransaction = 2000,
 
-    /// <summary>Could not commit transaction.</summary>
+    /// <summary>Could not execute a non-query command.</summary>
     CouldNotExecuteNonQuery = 4000,
     /// <summary>Could not execute scalar.</summary>
     CouldNotExecuteScalar = 4001,

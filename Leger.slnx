@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/Leger/Leger.csproj" />
+  <Project Path="src/Leger.Tests/Leger.Tests.csproj" />
+</Solution>
