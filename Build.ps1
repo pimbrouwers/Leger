@@ -18,9 +18,9 @@ param (
 
 function RunCommand {
   param([Parameter(Mandatory)][string] $Path, [string[]] $Argv = @())
-  $command = Get-Command $Path -CommandType Application -ErrorAction Stop
+  $command = @(Get-Command $Path -CommandType Application -ErrorAction Stop)[0]
   Write-Verbose "  $($command.Source) $($Argv -join ' ')"
-  & $command.Source @Argv
+  & $command.Path @Argv
   if ($LASTEXITCODE -ne 0) {
     throw "'$Path' failed with exit code $LASTEXITCODE."
   }
