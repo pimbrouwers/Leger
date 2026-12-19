@@ -31,34 +31,51 @@ function RunDotnet {
   RunCommand "dotnet" $Argv
 }
 
+$stopWatch = [System.Diagnostics.Stopwatch]::StartNew()
+
 $rootDir = $PSScriptRoot
 $srcDir = Join-Path $rootDir 'src'
 
 $projectName = (Get-Item $rootDir).Name
-if ($Project) {
-  $projectName = $Project
-}
-
 $projectPath = Join-Path $rootDir "$projectName.slnx"
 
-switch ($Action) {
-  "Test" { $projectPath = Join-Path $srcDir "$projectName.Tests" "$projectName.Tests.csproj" }
-  "Pack" { $projectPath = Join-Path $srcDir $projectName "$projectName.csproj" }
+if ($Project) {
+  $projectName = $Project
+
+  switch ($Action) {
+    "Test" { $projectPath = Join-Path $srcDir "$projectName.Tests" "$projectName.Tests.csproj" }
+    Default { $projectPath = Join-Path $srcDir $projectName "$projectName.csproj" }
+  }
 }
 
-if ($Clean) {
-  RunDotnet @('clean', $projectPath, '-c', $Configuration, '--nologo', '--verbosity', 'quiet')
-}
+try {
+  $argv = @()
 
-if ($ForceRestore) {
-  RunDotnet @('restore', $projectPath, '--force', '--force-evaluate', '--no-cache', '--nologo', '--verbosity', 'quiet')
-}
-else {
-  RunDotnet @('restore', $projectPath, '--nologo', '--verbosity', 'quiet')
-}
+  if ($Clean) {
+    $argv = @('clean', $projectPath, '-c', $Configuration, '--nologo', '--verbosity', 'quiet')
+  }
 
-switch ($Action) {
-  "Pack" { RunDotnet @('pack', $projectPath, '-c', $Configuration, '--include-symbols', '--include-source', '--no-restore', '--nologo') }
-  "Build" { RunDotnet @('build', $projectPath, '-c', $Configuration, '--no-restore', '--nologo') }
-  Default { RunDotnet @('test', $projectPath, '-c', $Configuration, '--no-restore', '--nologo') }
+  if ($ForceRestore) {
+    $argv = @('restore', $projectPath, '--force', '--force-evaluate', '--no-cache', '--nologo', '--verbosity', 'quiet')
+  }
+  else {
+    $argv = @('restore', $projectPath, '--nologo', '--verbosity', 'quiet')
+  }
+
+  switch ($Action) {
+    "Pack" { $argv = @('pack', $projectPath, '-c', $Configuration, '--include-symbols', '--include-source', '--no-restore', '--nologo') }
+    "Build" { $argv = @('build', $projectPath, '-c', $Configuration, '--no-restore', '--nologo') }
+    "Test" { $argv = @('test', $projectPath, '-c', $Configuration, '--no-restore', '--nologo') }
+  }
+
+  RunDotnet $argv
+}
+finally {
+  $stopWatch.Stop()
+  [pscustomobject]@{
+    Elapsed = $stopWatch.Elapsed
+    Project = $projectPath
+    Args    = $argv -join ' '
+  }
+  | Format-Table -AutoSize -Wrap
 }
